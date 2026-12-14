@@ -406,6 +406,30 @@ async function exportSheet(type) {
     }
   } catch { status('Export fehlgeschlagen.', true); }
 }
+// GoodNotes: je Seite eine Datei, Blatt als Hintergrund, Antworten als radierbare Tinte.
+class StrokeRecorder extends VectorPage {
+  constructor(pt) { super(); this.pt = pt; this.out = []; this.skipped = 0; }
+  traceStrokes(lines, pen) {
+    const [a, b, c, d, e, f] = this.matrix, scale = Math.sqrt(Math.abs(a * d - b * c)), rgb = [1, 3, 5].map((i) => parseInt(state.settings.ink.slice(i, i + 2), 16) / 255);
+    for (const pts of lines) this.out.push({ width: pen * scale * this.pt, color: rgb, points: pts.map(([x, y]) => [(a * x + c * y + e) * this.pt, (b * x + d * y + f) * this.pt]) });
+  }
+  fillText() { this.skipped++; }
+}
+async function exportSheetGoodNotes() {
+  if (!sheet.length) { status('Zuerst ein Blatt hochladen.', true); return; }
+  let skipped = 0;
+  try {
+    for (let i = 0; i < sheet.length; i++) {
+      const P = sheet[i], PT = 595.28 / P.w, rec = new StrokeRecorder(PT); drawFields(rec, i); skipped += rec.skipped;
+      const bg = await PDFLib.PDFDocument.create(), page = bg.addPage([P.w * PT, P.h * PT]);
+      page.drawImage(await bg.embedJpg(P.url), { x: 0, y: 0, width: P.w * PT, height: P.h * PT });
+      const blob = await GoodNotesExport.build({ title: 'Arbeitsblatt' + (sheet.length > 1 ? ' Seite ' + (i + 1) : ''), widthPt: P.w * PT, heightPt: P.h * PT, pages: [rec.out], paperPdf: new Uint8Array(await bg.save()) });
+      status(sheet.length > 1 ? `GoodNotes: Seite ${i + 1} von ${sheet.length} …` : '');
+      await download(blob, `Arbeitsblatt${sheet.length > 1 ? '-Seite-' + (i + 1) : ''}.goodnotes`);
+    }
+    if (skipped) status(`${skipped} Zeichen in Beispielschrift fehlen in GoodNotes. Zeichne sie unter „Handschrift“.`);
+  } catch { status('GoodNotes-Export fehlgeschlagen.', true); }
+}
 // Bedienung: antippen, verschieben, vergrößern, Feld hinzufügen
 const pagesEl = $('#sheet-pages');
 pagesEl.addEventListener('pointerdown', (e) => {
@@ -447,7 +471,7 @@ $('#sheet-file').onchange = (e) => { loadSheet([...e.target.files]); e.target.va
 $('#fill-run').onclick = runFill;
 $('#fill-stop').onclick = () => fillCtl?.abort();
 $('#field-add').onclick = () => { if (!sheet.length) { status('Zuerst ein Blatt hochladen.', true); return; } adding = !adding; document.body.classList.toggle('adding', adding); status(adding ? 'Tippe auf die Stelle im Blatt, an der das neue Feld beginnen soll.' : ''); };
-$('#sheet-pdf').onclick = () => exportSheet('pdf'); $('#sheet-png').onclick = () => exportSheet('png');
+$('#sheet-gn').onclick = exportSheetGoodNotes; $('#sheet-pdf').onclick = () => exportSheet('pdf'); $('#sheet-png').onclick = () => exportSheet('png');
 $('#fe-text').addEventListener('input', (e) => { const f = selected(); if (f) { f.text = e.target.value; renderSoon(f.page); } });
 $('#fe-unsure').onchange = (e) => { const f = selected(); if (f) { f.uncertain = e.target.checked; renderPage(f.page); } };
 $('#fe-smaller').onclick = () => { const f = selected(); if (f) { f.scale = (f.scale || 1) / 1.12; renderPage(f.page); } };
