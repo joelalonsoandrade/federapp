@@ -1,0 +1,45 @@
+<!-- nav --><button data-view="fill">Ausfüllen</button><!-- end -->
+<!-- group --><button data-group="math">π√</button><!-- end -->
+<!-- view -->
+    <section id="fill-view" class="view" hidden>
+      <section class="fill-bar glass" aria-label="Blatt ausfüllen">
+        <label class="button secondary" for="sheet-file">＋ Blatt</label><input type="file" id="sheet-file" accept="image/*,application/pdf" multiple hidden>
+        <label class="field ai">Länge<select id="opt-length"><option value="Stichworte">Stichwort</option><option value="kurz, ein Satz" selected>Kurz</option><option value="ganze Sätze">Ganze Sätze</option></select></label>
+        <label class="field ai">Niveau<select id="opt-level"><option value="einfach">Einfach</option><option value="normal" selected>Normal</option><option value="ausführlich">Ausführlich</option></select></label>
+        <label class="field ai">Modell<select id="opt-model"><option value="claude-haiku-5-5">Haiku 5.5</option><option value="claude-sonnet-5-5" selected>Sonnet 5.5</option><option value="claude-opus-5-5">Opus 5.5</option><option value="claude-fable-5-2">Fable 5.2</option></select></label>
+        <label class="field ai">Aufwand<select id="opt-effort"><option value="low">Niedrig</option><option value="medium" selected>Mittel</option><option value="high">Hoch</option></select></label>
+        <button class="button primary ai" id="fill-run">Ausfüllen</button>
+        <button class="button ghost ai" id="fill-stop" hidden>Stopp</button>
+        <span class="fill-spacer"></span>
+        <button class="button secondary" id="field-add">＋ Feld</button>
+        <button class="button secondary" id="sheet-pdf">PDF</button>
+        <button class="button secondary" id="sheet-png">PNG</button>
+      </section>
+      <p id="fill-status" class="fill-status" role="status"></p>
+      <div class="fill-tabs segmented ai" role="group" aria-label="Ansicht"><button class="active" data-fill-tab="sheet">Blatt</button><button data-fill-tab="chat">Chat</button></div>
+      <div class="fill-layout" id="fill-layout">
+        <div class="sheet-col">
+          <div id="sheet-scroll" class="sheet-scroll"><div id="sheet-pages" class="sheet-pages"></div>
+            <div id="sheet-empty" class="sheet-empty"><h3>Noch kein Blatt</h3><p>Foto, Screenshot oder PDF hochladen. Mehrere Seiten gehen auch.</p></div></div>
+          <section id="field-editor" class="field-editor glass" hidden>
+            <div class="fe-row"><strong id="fe-task"></strong><button class="icon-button" id="fe-close" aria-label="Schließen">×</button></div>
+            <textarea id="fe-text" rows="3" spellcheck="false" placeholder="Antwort"></textarea>
+            <div class="fe-row fe-tools">
+              <button class="text-button" data-ins="\frac{}{}">Bruch</button><button class="text-button" data-ins="^{}">Hoch</button><button class="text-button" data-ins="\sqrt{}">Wurzel</button><button class="text-button" data-ins="\pi">π</button><button class="text-button" data-ins="\cdot">·</button>
+              <span class="fill-spacer"></span>
+              <button class="text-button" id="fe-smaller" aria-label="Schrift kleiner">A−</button><button class="text-button" id="fe-bigger" aria-label="Schrift größer">A+</button>
+              <label class="check-row"><input type="checkbox" id="fe-unsure"><span>Unsicher</span></label>
+              <button class="text-button muted" id="fe-delete">Löschen</button>
+            </div>
+          </section>
+        </div>
+        <aside class="chat glass ai" id="chat" aria-label="Chat">
+          <div class="chat-head"><select id="chat-list" aria-label="Verlauf"></select><button class="text-button" id="chat-new">Neuer Chat</button></div>
+          <div id="chat-log" class="chat-log" aria-live="polite"><p class="small muted">Frag etwas zum Blatt oder allgemein.</p></div>
+          <div id="chat-attach" class="chat-attach"></div>
+          <label class="check-row"><input type="checkbox" id="chat-sheet" checked><span>Blatt mitsenden</span></label>
+          <form id="chat-form" class="chat-form"><label class="button ghost" for="chat-file" id="chat-file-label">＋ Bild</label><input type="file" id="chat-file" accept="image/*" multiple hidden><textarea id="chat-input" rows="1" placeholder="Nachricht"></textarea><button class="button primary" id="chat-send">Senden</button><button class="button ghost" type="button" id="chat-stop" hidden>Stopp</button></form>
+        </aside>
+      </div>
+    </section>
+<!-- end -->
