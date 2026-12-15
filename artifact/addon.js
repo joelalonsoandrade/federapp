@@ -206,7 +206,7 @@ const aiError = (e) => { if (['not_granted', 'sampling_disabled', 'not_declared'
 const TIER = { 'claude-haiku-5-5': 'quick', 'claude-sonnet-5-5': 'default', 'claude-opus-5-5': 'complex', 'claude-fable-5-2': 'complex' };
 const modelOpts = () => { const model = $('#opt-model').value; return { model, modelTier: TIER[model], effort: $('#opt-effort').value }; };
 const modelNote = (res) => { const want = $('#opt-model').value; return res.modelApplied === want ? '' : `Geantwortet hat ${res.modelApplied || 'Modellstufe „' + res.modelTierApplied + '“'} statt ${$('#opt-model').selectedOptions[0].textContent}.`; };
-const PREFS = ['opt-model', 'opt-effort', 'opt-length', 'opt-level'];
+const PREFS = ['opt-model', 'opt-effort', 'opt-length', 'opt-level', 'opt-paper'];
 function loadPrefs() {
   const apply = (p) => { for (const id of PREFS) if (p?.[id] && [...$('#' + id).options].some((o) => o.value === p[id])) $('#' + id).value = p[id]; };
   try { apply(JSON.parse(ls.get('feder-ai') || 'null')); } catch {}
@@ -266,6 +266,36 @@ function detectLines(P, bx, by, bw, bh) {
   if (run) out.push(run);
   return out.filter(([a, b]) => b - a < 12).map(([a, b]) => (a + b) / 2);
 }
+// Neue Seiten für Aufgaben ohne Platz auf dem Blatt
+const ruledBase = (P, i) => P.ruled.top + i * P.ruled.gap;
+function ruledLines(P, by, bh) { const out = []; for (let i = 0; ; i++) { const y = ruledBase(P, i); if (y > by + bh + 2) break; if (y > by) out.push(y); } return out; }
+async function paperPage(kind) {
+  const w = 1240, h = 1754, c = pageCanvas(w, h), x = c.getContext('2d'), grid = kind === 'grid', step = 29;
+  x.strokeStyle = grid ? '#c6d2dd' : '#b4c4d1'; x.lineWidth = grid ? 1.2 : 1.6; x.beginPath();
+  if (grid) { for (let y = step; y < h; y += step) { x.moveTo(0, y); x.lineTo(w, y); } for (let X = step / 2; X < w; X += step) { x.moveTo(X, 0); x.lineTo(X, h); } }
+  else for (let y = 150; y < h - 80; y += 56) { x.moveTo(0, y); x.lineTo(w, y); }
+  x.stroke(); await addCanvasPage(c);
+  const P = sheet[sheet.length - 1]; P.ruled = grid ? { top: step * 5, gap: step * 2, last: h - step * 3 } : { top: 150, gap: 56, last: h - 80 }; return sheet.length - 1;
+}
+async function addExtraPages(extras) {
+  if (!extras.length) return 0;
+  const pick = $('#opt-paper').value, kind = pick !== 'auto' ? pick : extras.filter((e) => e.math).length * 2 >= extras.length ? 'grid' : 'lined';
+  let page = -1, line = 0, count = 0;
+  for (const e of extras) {
+    const steps = Array.isArray(e.steps) ? e.steps.map(String).filter(Boolean) : [];
+    const body = steps.length ? steps.map((t) => t.includes('$') || !e.math ? t : `$${t}$`).join('\n') : String(e.answer ?? '');
+    const text = `Nr. ${String(e.nr ?? count + 1).slice(0, 12)}\n${body}`.slice(0, 4000);
+    if (page < 0) page = await paperPage(kind);
+    let P = sheet[page], size = P.ruled.gap * .36;
+    const need = wrap(text, size, P.w * .84 - size * .3, 1).reduce((n, r) => n + Math.max(1, Math.ceil((r.asc + r.desc) / (P.ruled.gap * 1.05))), 0);
+    const room = Math.floor((P.ruled.last - P.ruled.top) / P.ruled.gap) + 1;
+    if (line > 0 && line + need > room) { page = await paperPage(kind); P = sheet[page]; line = 0; }
+    const by = ruledBase(P, line) - P.ruled.gap * .7, bh = (need - 1) * P.ruled.gap + P.ruled.gap * .9;
+    fields.push({ id: 'f' + (++fieldSeq), page, type: 'lines', task: 'Nr. ' + (e.nr ?? count + 1) + ' (neues Blatt)', text, x: .08, y: by / P.h, w: .84, h: Math.min(1 - by / P.h, bh / P.h), uncertain: !!e.uncertain, scale: 1 });
+    line += need + 1; count++;
+  }
+  return count;
+}
 function measureWord(tok, size, rng) {
   if (tok[0] === '$') { const m = mathBox(tok.slice(1, -1), size, rng); return { w: m.w + size * .12, asc: m.asc, desc: m.desc, items: [{ m, x: 0 }] }; }
   let x = 0; const items = []; for (const c of tok) { const g = glyphAt(c, size, rng); items.push({ g, x }); x += g.width + g.gap; }
@@ -289,7 +319,7 @@ function wrap(text, size, maxW, seed) {
 function layoutField(f, P) {
   const bx = f.x * P.w, by = f.y * P.h, bw = f.w * P.w, bh = f.h * P.h, seed = state.settings.seed ^ [...f.id].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) | 0, 0);
   const text = f.type === 'math' ? f.text.split('\n').map((l) => l.includes('$') || !l.trim() ? l : `$${l}$`).join('\n') : f.text;
-  const lines = ['table', 'box'].includes(f.type) ? [] : detectLines(P, bx, by, bw, bh);
+  const lines = P.ruled ? ruledLines(P, by, bh) : ['table', 'box'].includes(f.type) ? [] : detectLines(P, bx, by, bw, bh);
   const lineGap = lines.length > 1 ? Math.max(8, (lines[lines.length - 1] - lines[0]) / (lines.length - 1)) : 0;
   let size = (lines.length > 1 ? lineGap * .36 : f.type === 'box' ? bh * .45 : Math.min(P.w * .013, bh * (f.type === 'gap' || lines.length ? .5 : .4))) * (f.scale || 1);
   let rows, placed;
@@ -364,6 +394,8 @@ Regeln:
 - type "gap": Lückentext, Bereich = nur die Lücke. type "lines": Frage mit Schreiblinien, Bereich umfasst alle zugehörigen Linien (die Linien liegen im Bereich). type "table": EINE Tabellenzelle je Feld. type "box": Kästchen zum Ankreuzen, answer "X", Bereich = das Kästchen. type "math": Rechnung.
 - Mathe: steps = Rechenweg, eine Zeile pro Schritt, letzte Zeile das Ergebnis. Formeln in LaTeX: \\frac{3}{4}, x^{2}, \\sqrt{16}, \\pi, \\cdot. In anderen Feldern Formeln zwischen $...$ setzen.
 - Keine Felder für bereits ausgefüllte Stellen oder Überschriften.
+- Aufgaben OHNE Platz zum Schreiben auf dem Blatt (nur eine Aufgabenstellung, z. B. „Beschreibe …“, „Berechne im Heft …“) kommen NICHT in fields, sondern in "extra": {"nr":"3a","task":"kurze Aufgabe","answer":"Antworttext","steps":[],"math":false,"uncertain":false}. nr = Aufgabennummer vom Blatt. Bei Rechnungen math true und steps = Rechenweg in LaTeX, eine Zeile pro Schritt.
+- Gesamtform: {"fields":[...],"extra":[...]}
 - uncertain: true, wenn du dir bei der Antwort oder der Position nicht sicher bist.`;
 async function runFill() {
   if (!sample) return;
@@ -371,19 +403,24 @@ async function runFill() {
   const lim = await sample.limits().catch(() => null);
   if (!lim?.images) { status('Bilder können hier nicht an Claude gesendet werden.', true); return; }
   if (fields.length && !confirm('Die vorhandenen Antworten durch neue ersetzen?')) return;
-  const max = Math.max(1, lim.images.maxCount || 1), found = [], notes = new Set();
+  const max = Math.max(1, lim.images.maxCount || 1), found = [], extras = [], notes = new Set();
+  while (sheet.length && sheet[sheet.length - 1].ruled) sheet.pop(); // alte Zusatzseiten weg
+  const orig = sheet.length;
   fillCtl = new AbortController(); $('#fill-run').disabled = true; $('#fill-stop').hidden = false;
   try {
-    for (let i = 0; i < sheet.length; i += max) {
+    for (let i = 0; i < orig; i += max) {
       const batch = sheet.slice(i, i + max);
-      status(sheet.length > max ? `Claude liest Seite ${i + 1} bis ${i + batch.length} von ${sheet.length} …` : 'Claude liest das Blatt …');
+      status(orig > max ? `Claude liest Seite ${i + 1} bis ${i + batch.length} von ${orig} …` : 'Claude liest das Blatt …');
       const res = await sample(fillPrompt(i, batch.length), { ...modelOpts(), images: batch.map((p) => p.blob), signal: fillCtl.signal, cache: false });
       const note = modelNote(res); if (note) notes.add(note);
-      for (const f of parseJSON(res.text).fields || []) found.push(cleanField(f, i));
+      const data = parseJSON(res.text);
+      for (const f of data.fields || []) found.push(cleanField(f, i));
+      if (Array.isArray(data.extra)) extras.push(...data.extra);
     }
-    fields.splice(0, fields.length, ...found); selId = null; sheet.forEach((_, i) => renderPage(i)); showEditor();
+    fields.splice(0, fields.length, ...found); selId = null;
+    const extra = await addExtraPages(extras); buildSheet();
     const unsure = found.filter((f) => f.uncertain).length;
-    status(`${found.length} Felder ausgefüllt${unsure ? `, ${unsure} unsicher (orange)` : ''}. Feld antippen zum Ändern, Griff unten rechts zum Vergrößern. ${[...notes].join(' ')}`);
+    status(`${found.length} Felder ausgefüllt${extra ? `, ${extra} Aufgaben auf ${sheet.length - orig} neuen Seiten` : ''}${unsure ? `, ${unsure} unsicher (orange)` : ''}. Feld antippen zum Ändern, Griff unten rechts zum Vergrößern. ${[...notes].join(' ')}`);
   } catch (e) { if (e?.code !== 'cancelled') status(aiError(e), true); else status('Abgebrochen.'); }
   finally { $('#fill-run').disabled = false; $('#fill-stop').hidden = true; fillCtl = null; }
 }
