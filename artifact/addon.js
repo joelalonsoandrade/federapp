@@ -225,10 +225,19 @@ function parseJSON(text) {
 /* ---------- Blatt ---------- */
 const sheet = [], fields = []; let selId = null, adding = false, drag = null, sheetPage = 0, zoom = 1, fieldSeq = 0, fillCtl = null;
 const status = (msg, err = false) => { $('#fill-status').textContent = msg; $('#fill-status').classList.toggle('error', err); };
-async function addCanvasPage(canvas) {
-  const w = canvas.width, h = canvas.height, data = canvas.getContext('2d').getImageData(0, 0, w, h).data, lum = new Uint8Array(w * h);
+// Weiße Box unten: wird ins Bild eingebrannt, damit Claude Hinweise am Blattrand nie sieht.
+async function bake(P) {
+  const c = pageCanvas(P.w, P.h), x = c.getContext('2d'), bmp = await createImageBitmap(P.origBlob);
+  x.drawImage(bmp, 0, 0, P.w, P.h); bmp.close?.();
+  if (P.cover && $('#cover-on').checked) { x.fillStyle = '#fff'; x.fillRect(P.cover.x * P.w, P.cover.y * P.h, P.cover.w * P.w, P.cover.h * P.h); }
+  const data = x.getImageData(0, 0, P.w, P.h).data, lum = new Uint8Array(P.w * P.h);
   for (let i = 0; i < lum.length; i++) lum[i] = data[i * 4] * .3 + data[i * 4 + 1] * .59 + data[i * 4 + 2] * .11;
-  sheet.push({ w, h, lum, url: canvas.toDataURL('image/jpeg', .9), blob: await canvasBlob(canvas, 'image/jpeg', .85) });
+  P.lum = lum; P.url = c.toDataURL('image/jpeg', .9); P.blob = await canvasBlob(c, 'image/jpeg', .85);
+  const img = P.el?.querySelector('img'); if (img) img.src = P.url;
+}
+async function addCanvasPage(canvas, cover = true) {
+  const P = { w: canvas.width, h: canvas.height, origBlob: await canvasBlob(canvas, 'image/jpeg', .95), cover: cover ? { x: 0, y: .92, w: 1, h: .08 } : null };
+  await bake(P); sheet.push(P);
 }
 function pageCanvas(w, h) { const c = document.createElement('canvas'); c.width = Math.round(w); c.height = Math.round(h); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); return c; }
 async function loadSheet(files) {
@@ -274,7 +283,7 @@ async function paperPage(kind) {
   x.strokeStyle = grid ? '#c6d2dd' : '#b4c4d1'; x.lineWidth = grid ? 1.2 : 1.6; x.beginPath();
   if (grid) { for (let y = step; y < h; y += step) { x.moveTo(0, y); x.lineTo(w, y); } for (let X = step / 2; X < w; X += step) { x.moveTo(X, 0); x.lineTo(X, h); } }
   else for (let y = 150; y < h - 80; y += 56) { x.moveTo(0, y); x.lineTo(w, y); }
-  x.stroke(); await addCanvasPage(c);
+  x.stroke(); await addCanvasPage(c, false);
   const P = sheet[sheet.length - 1]; P.ruled = grid ? { top: step * 5, gap: step * 2, last: h - step * 3 } : { top: 150, gap: 56, last: h - 80 }; return sheet.length - 1;
 }
 async function addExtraPages(extras) {
@@ -363,6 +372,10 @@ function renderPage(i) {
   const vp = new VectorPage(); drawFields(vp, i); P.el.querySelector('svg').innerHTML = vp.svg(P.w, P.h, `sp${i}-`);
   if (drag) return;
   const frames = P.el.querySelector('.frames'); frames.replaceChildren();
+  if (P.cover && $('#cover-on').checked) {
+    const el = document.createElement('div'); el.className = 'ffield cover sel'; el.dataset.cover = '1'; el.setAttribute('aria-label', 'Weiße Box, deckt Hinweise ab');
+    const grip = document.createElement('span'); grip.className = 'fgrip'; el.append(grip); frameStyle(el, P.cover); frames.append(el);
+  }
   for (const f of fields.filter((f) => f.page === i)) {
     const el = document.createElement('div'); el.className = 'ffield'; el.dataset.id = f.id; el.tabIndex = 0;
     el.classList.toggle('sel', f.id === selId); el.classList.toggle('unsure', f.uncertain);
@@ -478,8 +491,9 @@ pagesEl.addEventListener('pointerdown', (e) => {
     f.w = Math.min(f.w, 1 - f.x); fields.push(f); adding = false; document.body.classList.remove('adding'); selId = f.id; renderPage(i); showEditor(); $('#fe-text').focus(); return;
   }
   if (!fr) { if (selId) select(null); return; }
-  e.preventDefault(); select(fr.dataset.id);
-  drag = { f: selected(), size: !!e.target.closest('.fgrip'), x: e.clientX, y: e.clientY, o: { ...selected() }, r, el: fr, id: e.pointerId, i };
+  e.preventDefault(); select(fr.dataset.cover ? null : fr.dataset.id);
+  const cv = !!fr.dataset.cover;
+  drag = { cover: cv, f: cv ? sheet[i].cover : selected(), size: !!e.target.closest('.fgrip'), x: e.clientX, y: e.clientY, o: { ...(cv ? sheet[i].cover : selected()) }, r, el: fr, id: e.pointerId, i };
   fr.setPointerCapture(e.pointerId);
 });
 pagesEl.addEventListener('pointermove', (e) => {
@@ -489,7 +503,7 @@ pagesEl.addEventListener('pointermove', (e) => {
   else { f.x = Math.max(0, Math.min(1 - o.w, o.x + dx)); f.y = Math.max(0, Math.min(1 - o.h, o.y + dy)); }
   frameStyle(drag.el, f); renderSoon(drag.i);
 });
-const endDrag = (e) => { if (drag && e.pointerId === drag.id) { const i = drag.i; drag = null; renderPage(i); } };
+const endDrag = async (e) => { if (drag && e.pointerId === drag.id) { const d = drag, i = d.i; drag = null; if (d.cover) await bake(sheet[i]); renderPage(i); } };
 pagesEl.addEventListener('pointerup', endDrag); pagesEl.addEventListener('pointercancel', endDrag);
 // Zoomen mit zwei Fingern
 let pinch = null; const scroller = $('#sheet-scroll');
@@ -505,6 +519,7 @@ scroller.addEventListener('touchend', (e) => { if (e.touches.length < 2) pinch =
 scroller.addEventListener('wheel', (e) => { if (e.ctrlKey) { e.preventDefault(); setZoom(zoom * (1 - e.deltaY * .01)); } }, { passive: false });
 // Bearbeiten
 $('#sheet-file').onchange = (e) => { loadSheet([...e.target.files]); e.target.value = ''; };
+$('#cover-on').onchange = async () => { for (const P of sheet) if (P.cover) await bake(P); sheet.forEach((_, i) => renderPage(i)); };
 $('#fill-run').onclick = runFill;
 $('#fill-stop').onclick = () => fillCtl?.abort();
 $('#field-add').onclick = () => { if (!sheet.length) { status('Zuerst ein Blatt hochladen.', true); return; } adding = !adding; document.body.classList.toggle('adding', adding); status(adding ? 'Tippe auf die Stelle im Blatt, an der das neue Feld beginnen soll.' : ''); };

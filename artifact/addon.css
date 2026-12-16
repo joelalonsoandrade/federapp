@@ -71,3 +71,6 @@ body.no-ai .fill-layout{grid-template-columns:minmax(0,1fr)}
 }
 .cdialog{border:0;border-radius:var(--radius);padding:20px;max-width:min(420px,90vw)}
 .cdialog .row{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
+
+.ffield.cover{border-color:#8a8f98;background:rgba(255,255,255,.35)}
+.ffield.cover::after{content:'Box deckt ab';position:absolute;left:8px;top:2px;font:11px var(--sans);color:#6b7078}
