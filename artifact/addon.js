@@ -34,6 +34,11 @@ syncControls = function () {
   return baseSync();
 };
 
+/* ---------- PDFs ohne komprimierte Objekt-Streams ----------
+   GoodNotes liest die Seitengröße (MediaBox) aus dem Hintergrund-PDF. In komprimierten Objekt-Streams
+   fand es sie offenbar nicht und zeigte nur ein winziges weißes Papier. */
+{ const save = PDFLib.PDFDocument.prototype.save; PDFLib.PDFDocument.prototype.save = function (o) { return save.call(this, { useObjectStreams: false, ...o }); }; }
+
 /* ---------- Speichern in Claude (db), in gepackten Teilen ---------- */
 const cloud = { db: null, uid: null, ready: false, timer: 0, saving: false, again: false, chunks: [] };
 const base = () => `data/users/${cloud.uid}/feder`;
